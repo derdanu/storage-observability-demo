@@ -1,0 +1,69 @@
+# Azure Storage Observability demo
+
+A fully scripted Bicep deployment of a dedicated `StorageV2` account, Azure Monitor and Log Analytics, workspace-based Application Insights, and a 24/7 traffic worker on Azure Container Apps. This repository does not provision or modify Grafana or its dashboards.
+
+## Deploy
+
+Prerequisites: Bash, Python 3, a current Azure CLI with Bicep, and access to a **dedicated** Azure resource group (or permissions to create it). The deployment identity needs ARM deployment and role-assignment write permissions, ACR build task permissions, and permission to read the image digest (e.g. `AcrPull`). Ensure `Microsoft.Storage`, `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.ManagedIdentity`, `Microsoft.OperationalInsights`, and `Microsoft.Insights` are registered. Use an Azure public cloud region that supports Container Apps Consumption and the required services. This deploys billable resources.
+
+```bash
+az login
+./scripts/deploy.sh "$SUBSCRIPTION_ID" "$DEMO_RESOURCE_GROUP" "$AZURE_REGION"
+# Optional fourth argument: Entra group object ID for Storage Monitoring Reader access.
+```
+
+The script compiles both templates, runs `what-if` for both deployment stages, creates the foundation, builds the worker in ACR, and deploys a single no-ingress replica pinned to an image digest. It prints the resource IDs used to verify telemetry. Subsequent runs reuse the foundation and deploy a newly built image; old ACR images remain until purged or the demo resource group is deleted. Set `DEMO_INTERVAL_SECONDS` (15–300; default 60) when invoking the script to adjust cadence, `DEMO_QUEUE_CAP` (1–64; default 32) to adjust the enqueue threshold, or `DEMO_BURSTS=false` for steady traffic.
+
+The registry and storage endpoints are network-public but require authentication; the container app has no ingress. Anonymous blob access and Storage Shared Key are disabled. The worker uses one managed identity for ACR and all storage data operations, including Azure Files over FileREST with `backup` request intent and a privileged data role scoped to the demo share. If private networking is mandatory, do not deploy this baseline as-is.
+
+## What the simulator does
+
+| Resource | Traffic |
+| --- | --- |
+| `demo-ingest` | Writes batches of small blobs, lists and verifies downloads, and prunes earlier slots. |
+| `demo-downloads` | Read-heavy traffic on a fixed set of medium blobs, with a rotating set of uploads and deletes. |
+| `demo-archive` | Larger, less frequent uploads and longer-lived rolling slots. Despite its name, it uses the Hot tier. |
+| `demo-scratch` | Creates a separate temporary container, exercises a checksum round trip, and deletes it about once an hour. |
+| `demo-jobs` | Enqueues ingest work, checks depth, peeks, receives, and acknowledges by deleting messages. TTL: 15 minutes; the default enqueue threshold is 32 messages using Azure's approximate depth. |
+| `DemoJobStatus` | Upserts queued, processing, and completed status, reads job state, and deletes old or short-lived entries. |
+| `demo-reports` | Writes, reads, validates, lists, and deletes small reports via FileREST. |
+
+Persistent blob seed counts differ (32, 12, 4), and file sizes differ, so count and capacity show distinct patterns. Blob, File, and Table rolling data use fixed slots and seeded names, so they cannot grow indefinitely even across restarts. A Blob lifecycle rule provides secondary cleanup on transient paths only. The worker runs a bounded burst during minutes 10–14 of every UTC hour. It uses no input data from outside the demo. Queue and Table status are illustrative, not a production-grade transaction protocol.
+
+## Observe and verify
+
+1. **Logs:** The four service-level diagnostic settings send `StorageRead`, `StorageWrite`, and `StorageDelete` into `StorageBlobLogs`, `StorageFileLogs`, `StorageQueueLogs`, and `StorageTableLogs`. These tables materialize on first ingestion in the dedicated workspace on the **Analytics** plan. Do not switch them to Basic or Auxiliary. Storage-only or Event Hubs-only diagnostics do not satisfy the log data-source requirement.
+2. **Resource-context access:** In the portal, the signed-in user selects the **storage account**, not the workspace. Use the same Azure Monitor data-source identity when testing outside the portal. The workspace allows resource permissions; a `Monitoring Reader` role at the demo account is available for the optional viewer group. Resource-context queries need no worker identity and no storage data role.
+3. **Metrics:** Read standard platform metrics from Azure Monitor Metrics. The Bicep `ContainerLevelCapacityMetrics` rule enables `ContainerUsedSize` and `ContainerBlobCount` only for `demo-ingest`, `demo-downloads`, and `demo-archive`. Query the **storage account** metric namespace, split by `ContainerName`, at hourly granularity. These metrics are billed and aren't available via diagnostic-settings export. Allow up to six hours for enablement to propagate. [Microsoft Learn](https://learn.microsoft.com/azure/storage/blobs/blob-storage-advanced-platform-metrics)
+4. **Worker APM:** Application Insights receives sampled dependency spans and worker metrics for calls, duration, bytes, and cycle heartbeat (`demo.worker.cycles`). Blob operation telemetry is labelled with the blob container name; resource metrics and application telemetry are separate.
+
+After traffic and logs have had time to arrive, first run as a deployment operator. Then run the log-only test as a viewer to exercise the exact resource-context path without workspace access:
+
+```bash
+python3 scripts/verify.py "$STORAGE_ACCOUNT_ID" --workspace-id "$WORKSPACE_ID" \
+  --application-insights-id "$APPLICATION_INSIGHTS_ID"
+python3 scripts/verify.py "$STORAGE_ACCOUNT_ID" --metrics  # after hourly series appear
+python3 scripts/verify.py "$STORAGE_ACCOUNT_ID"           # signed in as the viewer
+```
+
+The verifier is read-only. It checks successful read/write/delete records rather than merely the existence of tables. If a query has no rows, allow for ingestion delay and inspect the worker's console/system logs and identity assignments before retrying. Run a 24-hour soak test for heartbeat continuity, restart recovery, bounded data, and actual costs before raising the traffic rate.
+
+For portal investigation, select the storage account and run, for example:
+
+```kusto
+StorageBlobLogs
+| where TimeGenerated > ago(2h)
+| summarize Requests=count(), P95Ms=percentile(DurationMs, 95) by OperationName, StatusCode
+| order by Requests desc
+```
+
+## Local checks and teardown
+
+```bash
+PYTHONPATH=worker python3 -m unittest discover -s tests -v
+bash -n scripts/deploy.sh
+az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/worker.bicep --stdout >/dev/null
+```
+
+To stop all billable demo resources, first confirm the resource group contains **only** demo resources, then run `az group delete --subscription "$SUBSCRIPTION_ID" --name "$DEMO_RESOURCE_GROUP"`. This deletes the storage, ACR, worker, monitoring resources, and demo data. The validation workflow on GitHub does not deploy to Azure.

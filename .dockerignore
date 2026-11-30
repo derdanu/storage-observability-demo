@@ -1,0 +1,5 @@
+**
+!Dockerfile
+!worker/
+!worker/*.py
+!worker/requirements.txt

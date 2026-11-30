@@ -1,0 +1,27 @@
+name: Validate demo
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Simulator and shell checks
+        run: |
+          bash -n scripts/deploy.sh
+          PYTHONPATH=worker python -m unittest discover -s tests -v
+          python -m compileall -q worker scripts tests
+      - name: Compile Bicep
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build --file infra/worker.bicep --stdout > /dev/null
+      - name: Build and import the worker image
+        run: |
+          docker build --tag storage-observability:ci .
+          docker run --rm --entrypoint python storage-observability:ci -c 'import main'
