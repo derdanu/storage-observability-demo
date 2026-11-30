@@ -57,7 +57,11 @@ else
 fi
 az deployment group what-if "${worker_args[@]}" --no-pretty-print
 az deployment group create "${worker_args[@]}" --query properties.outputs --output json
-printf '%s\n' 'Storage account and workspace for verification:'
 storage_id=$(output storageAccountId)
+workspace_id=$(output workspaceId)
 app_insights_id="${storage_id%%/providers/*}/providers/Microsoft.Insights/components/$(output applicationInsightsName)"
-printf 'Storage account: %s\nWorkspace: %s\nApplication Insights: %s\n' "$storage_id" "$(output workspaceId)" "$app_insights_id"
+printf '\nCopy and paste this block from the repository root after logs arrive:\n\n'
+printf 'STORAGE_ACCOUNT_ID=%q\nWORKSPACE_ID=%q\nAPPLICATION_INSIGHTS_ID=%q\n\n' \
+  "$storage_id" "$workspace_id" "$app_insights_id"
+printf '%s\n' 'python3 scripts/verify.py "$STORAGE_ACCOUNT_ID" --workspace-id "$WORKSPACE_ID" \' \
+  '  --application-insights-id "$APPLICATION_INSIGHTS_ID"'

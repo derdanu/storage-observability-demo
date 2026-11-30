@@ -73,6 +73,23 @@ class DeployTest(unittest.TestCase):
         self.assertFalse(any(arg.startswith('environmentId=') for arg in worker))
         self.assertTrue(any('Microsoft.App/containerApps' in call for call in calls))
 
+    def test_printed_verification_block_is_copy_pasteable(self):
+        for compute in ('aca', 'aci'):
+            with self.subTest(compute=compute):
+                result, _ = self.deploy(DIGEST, compute=compute)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                block = result.stdout[result.stdout.index('STORAGE_ACCOUNT_ID='):]
+                # Stub Python so the printed command is executed without calling Azure.
+                verification = subprocess.run(
+                    ['bash', '-eu', '-c', 'python3() { printf "%s\\n" "$@"; }\n' + block],
+                    text=True, capture_output=True, check=True)
+                self.assertEqual(verification.stdout.splitlines(), [
+                    'scripts/verify.py',
+                    '/subscriptions/sub/resourceGroups/demo/providers/Microsoft.Storage/storageAccounts/test',
+                    '--workspace-id', 'workspace-id', '--application-insights-id',
+                    '/subscriptions/sub/resourceGroups/demo/providers/Microsoft.Insights/components/insights',
+                ])
+
     def test_opposite_worker_prevents_writes(self):
         for compute, existing in (('aci', 'Microsoft.App/containerApps'),
                                   ('aca', 'Microsoft.ContainerInstance/containerGroups')):
