@@ -6,11 +6,21 @@ A fully scripted Bicep deployment of a dedicated `StorageV2` account, Azure Moni
 
 Prerequisites: Bash, Python 3, a current Azure CLI with Bicep, and access to a **dedicated** Azure resource group (or permissions to create it). The deployment identity needs ARM deployment and role-assignment write permissions, ACR build task permissions, and permission to read the image digest (e.g. `AcrPull`). Ensure `Microsoft.Storage`, `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.ManagedIdentity`, `Microsoft.OperationalInsights`, and `Microsoft.Insights` are registered. Use an Azure public cloud region that supports Container Apps Consumption and the required services. This deploys billable resources.
 
+From the repository root, run the following in Bash. Copy your subscription ID from the account list into `SUBSCRIPTION_ID` before running the deployment command.
+
 ```bash
 az login
-./scripts/deploy.sh "$SUBSCRIPTION_ID" "$DEMO_RESOURCE_GROUP" "$AZURE_REGION"
-# Optional fourth argument: Entra group object ID for Storage Monitoring Reader access.
+az account list --query "[].{Name:name,SubscriptionId:id}" -o table
+az bicep install
+
+SUBSCRIPTION_ID="<your-subscription-id>"
+DEMO_RESOURCE_GROUP="rg-storage-observability-demo"
+AZURE_REGION="eastus"  # Change to an Azure region your subscription allows
+
+bash scripts/deploy.sh "$SUBSCRIPTION_ID" "$DEMO_RESOURCE_GROUP" "$AZURE_REGION"
 ```
+
+Optional: pass a Microsoft Entra group object ID as the fourth argument to grant that group Monitoring Reader access on the demo storage account.
 
 The script compiles both templates, runs `what-if` for both deployment stages, creates the foundation, builds the worker in ACR, and deploys a single no-ingress replica pinned to an image digest. It prints the resource IDs used to verify telemetry. Subsequent runs reuse the foundation and deploy a newly built image; old ACR images remain until purged or the demo resource group is deleted. Set `DEMO_INTERVAL_SECONDS` (15–300; default 60) when invoking the script to adjust cadence, `DEMO_QUEUE_CAP` (1–64; default 32) to adjust the enqueue threshold, or `DEMO_BURSTS=false` for steady traffic.
 
