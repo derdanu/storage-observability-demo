@@ -92,3 +92,33 @@ az bicep build --file infra/worker-aci.bicep --stdout >/dev/null
 ```
 
 To stop all billable demo resources, first confirm the resource group contains **only** demo resources, then run `az group delete --subscription "$SUBSCRIPTION_ID" --name "$DEMO_RESOURCE_GROUP"`. This deletes the storage, ACR, worker, monitoring resources, and demo data. The validation workflow on GitHub does not deploy to Azure.
+
+## Debug the traffic generator in Application Insights
+
+In the Azure portal, open **Logs** on the demo's **Log Analytics workspace**. Replace `<application-insights-name>` in each query with the name at the end of the Application Insights resource ID printed by `deploy.sh`.
+
+### Worker startup and error logs
+
+```kusto
+AppTraces
+| where TimeGenerated > ago(2h)
+| where _ResourceId endswith "/components/<application-insights-name>"
+| project TimeGenerated, SeverityLevel, Message
+| order by TimeGenerated desc
+```
+
+A healthy worker may only show `Storage simulator initialized`. Successful operations aren't logged individually.
+
+### Sampled storage calls by service
+
+```kusto
+AppDependencies
+| where TimeGenerated > ago(2h)
+| where _ResourceId endswith "/components/<application-insights-name>"
+| extend Service = tostring(Properties["storage.service"])
+| where isnotempty(Service)
+| summarize SampledCalls = count() by Service, bin(TimeGenerated, 5m)
+| order by TimeGenerated desc
+```
+
+These are sampled Application Insights calls, not exact transaction counts. Neither query depends on Blob Advanced Platform Metrics.
