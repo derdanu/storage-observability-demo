@@ -22,6 +22,8 @@ bash scripts/deploy.sh "$SUBSCRIPTION_ID" "$DEMO_RESOURCE_GROUP" "$AZURE_REGION"
 
 Optional: pass a Microsoft Entra group object ID as the fourth argument to grant that group Monitoring Reader access on the demo storage account.
 
+If Bash in WSL reports `set: pipefail: invalid option name`, an older Windows checkout may have CRLF line endings. Run `sed -i 's/\r$//' scripts/deploy.sh`, then retry the deployment command. Git is configured to keep shell scripts in LF format for new checkouts.
+
 The script compiles both templates, runs `what-if` for both deployment stages, creates the foundation, builds the worker in ACR, and deploys a single no-ingress replica pinned to an image digest. It prints the resource IDs used to verify telemetry. Subsequent runs reuse the foundation and deploy a newly built image; old ACR images remain until purged or the demo resource group is deleted. Set `DEMO_INTERVAL_SECONDS` (15–300; default 60) when invoking the script to adjust cadence, `DEMO_QUEUE_CAP` (1–64; default 32) to adjust the enqueue threshold, or `DEMO_BURSTS=false` for steady traffic.
 
 The registry and storage endpoints are network-public but require authentication; the container app has no ingress. Anonymous blob access and Storage Shared Key are disabled. The worker uses one managed identity for ACR and all storage data operations, including Azure Files over FileREST with `backup` request intent and a privileged data role scoped to the demo share. If private networking is mandatory, do not deploy this baseline as-is.
