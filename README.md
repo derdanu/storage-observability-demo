@@ -1,10 +1,10 @@
 # Azure Storage Observability demo
 
-A fully scripted Bicep deployment of a dedicated `StorageV2` account, Azure Monitor and Log Analytics, workspace-based Application Insights, and a 24/7 traffic worker on Azure Container Apps. This repository does not provision or modify Grafana or its dashboards.
+A fully scripted Bicep deployment of a dedicated `StorageV2` account, Azure Monitor and Log Analytics, workspace-based Application Insights, and a 24/7 traffic worker on Azure Container Apps (default) or Azure Container Instances. This repository does not provision or modify Grafana or its dashboards.
 
 ## Deploy
 
-Prerequisites: Bash, Python 3, a current Azure CLI with Bicep, and access to a **dedicated** Azure resource group (or permissions to create it). The deployment identity needs ARM deployment and role-assignment write permissions, ACR build task permissions, and permission to read the image digest (e.g. `AcrPull`). Ensure `Microsoft.Storage`, `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.ManagedIdentity`, `Microsoft.OperationalInsights`, and `Microsoft.Insights` are registered. Use an Azure public cloud region that supports Container Apps Consumption and the required services. This deploys billable resources.
+Prerequisites: Bash, Python 3, a current Azure CLI with Bicep, and access to a **dedicated** Azure resource group (or permissions to create it). The deployment identity needs ARM deployment and role-assignment write permissions, ACR build task permissions, and permission to read the image digest (e.g. `AcrPull`). Ensure `Microsoft.Storage`, `Microsoft.ContainerRegistry`, `Microsoft.ManagedIdentity`, `Microsoft.OperationalInsights`, and `Microsoft.Insights` are registered, plus `Microsoft.App` for Container Apps or `Microsoft.ContainerInstance` for ACI. Use an Azure public cloud region that supports your selected compute service and the required storage and monitoring features. This deploys billable resources.
 
 From the repository root, run the following in Bash. Copy your subscription ID from the account list into `SUBSCRIPTION_ID` before running the deployment command.
 
@@ -24,9 +24,21 @@ Optional: pass a Microsoft Entra group object ID as the fourth argument to grant
 
 If Bash in WSL reports `set: pipefail: invalid option name`, an older Windows checkout may have CRLF line endings. Run `sed -i 's/\r$//' scripts/deploy.sh`, then retry the deployment command. Git is configured to keep shell scripts in LF format for new checkouts.
 
-The script compiles both templates, runs `what-if` for both deployment stages, creates the foundation, builds the worker in ACR, and deploys a single no-ingress replica pinned to an image digest. It prints the resource IDs used to verify telemetry. Subsequent runs reuse the foundation and deploy a newly built image; old ACR images remain until purged or the demo resource group is deleted. Set `DEMO_INTERVAL_SECONDS` (15–300; default 60) when invoking the script to adjust cadence, `DEMO_QUEUE_CAP` (1–64; default 32) to adjust the enqueue threshold, or `DEMO_BURSTS=false` for steady traffic.
+The script compiles the foundation and selected worker templates, runs `what-if` for both deployment stages, creates the foundation, builds the worker in ACR, and deploys a single no-ingress replica pinned to an image digest. It prints the resource IDs used to verify telemetry. Subsequent runs reuse the foundation and deploy a newly built image; old ACR images remain until purged or the demo resource group is deleted. Set `DEMO_INTERVAL_SECONDS` (15–300; default 60) when invoking the script to adjust cadence, `DEMO_QUEUE_CAP` (1–64; default 32) to adjust the enqueue threshold, or `DEMO_BURSTS=false` for steady traffic.
 
 The registry and storage endpoints are network-public but require authentication; the container app has no ingress. Anonymous blob access and Storage Shared Key are disabled. The worker uses one managed identity for ACR and all storage data operations, including Azure Files over FileREST with `backup` request intent and a privileged data role scoped to the demo share. If private networking is mandatory, do not deploy this baseline as-is.
+
+### Optional: Azure Container Instances
+
+Set `DEMO_COMPUTE=aci` to run a single Linux container group with automatic restarts, no inbound endpoint, 1 vCPU, and 1 GB of memory. ACI is billed for the requested compute while running. Leave the switch unset or set it to `aca` to use Container Apps Consumption.
+
+```bash
+DEMO_COMPUTE=aci bash scripts/deploy.sh "$SUBSCRIPTION_ID" "$DEMO_RESOURCE_GROUP" "$AZURE_REGION"
+```
+
+A fresh ACI deployment skips the Container Apps environment. The image build, managed identity, storage diagnostics, Blob metrics, and Application Insights stay the same. ACI console output is available via `az container logs --resource-group "$DEMO_RESOURCE_GROUP" --name storage-observability-worker`; ACI-specific console and event logs are not routed to Log Analytics by this template. The four storage log tables still are.
+
+For an existing demo, use a different resource group or explicitly remove **only the old worker** before switching. The script refuses to deploy if the other worker type already exists in the same group, even if stopped. It never removes resources on its own. If switching in place, keep the same region and pass the same viewer group argument if you use one. Run only one deployment at a time per resource group.
 
 ## What the simulator does
 
@@ -76,6 +88,7 @@ PYTHONPATH=worker python3 -m unittest discover -s tests -v
 bash -n scripts/deploy.sh
 az bicep build --file infra/main.bicep --stdout >/dev/null
 az bicep build --file infra/worker.bicep --stdout >/dev/null
+az bicep build --file infra/worker-aci.bicep --stdout >/dev/null
 ```
 
 To stop all billable demo resources, first confirm the resource group contains **only** demo resources, then run `az group delete --subscription "$SUBSCRIPTION_ID" --name "$DEMO_RESOURCE_GROUP"`. This deletes the storage, ACR, worker, monitoring resources, and demo data. The validation workflow on GitHub does not deploy to Azure.

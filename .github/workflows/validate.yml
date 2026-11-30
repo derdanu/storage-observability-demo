@@ -21,6 +21,7 @@ jobs:
           az bicep install
           az bicep build --file infra/main.bicep --stdout > /dev/null
           az bicep build --file infra/worker.bicep --stdout > /dev/null
+          az bicep build --file infra/worker-aci.bicep --stdout > /dev/null
       - name: Build and import the worker image
         run: |
           docker build --tag storage-observability:ci .

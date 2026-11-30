@@ -11,6 +11,9 @@ param namePrefix string = 'stobs'
 @description('Optional Microsoft Entra group object ID for Storage resource-context monitoring. No workspace role is granted.')
 param viewerPrincipalId string = ''
 
+@description('Deploy the Container Apps environment only when using Container Apps as the worker host.')
+param deployContainerApps bool = true
+
 var uniqueSuffix = uniqueString(resourceGroup().id)
 var resourceNameStem = '${namePrefix}-${uniqueSuffix}'
 var containerNames = [
@@ -233,7 +236,7 @@ resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' = {
   }
 }
 
-resource acaEnvironment 'Microsoft.App/managedEnvironments@2025-07-01' = {
+resource acaEnvironment 'Microsoft.App/managedEnvironments@2025-07-01' = if (deployContainerApps) {
   name: '${resourceNameStem}-env'
   location: location
   properties: {
@@ -249,7 +252,7 @@ resource acaEnvironment 'Microsoft.App/managedEnvironments@2025-07-01' = {
   }
 }
 
-resource environmentDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+resource environmentDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (deployContainerApps) {
   name: 'container-app-logs'
   scope: acaEnvironment
   properties: {
@@ -342,7 +345,7 @@ output registryName string = registry.name
 output registryLoginServer string = registry.properties.loginServer
 output identityId string = identity.id
 output identityClientId string = identity.properties.clientId
-output environmentId string = acaEnvironment.id
+output environmentId string = deployContainerApps ? acaEnvironment.id : ''
 output applicationInsightsName string = appInsights.name
 output workspaceName string = workspace.name
 output workspaceId string = workspace.id
