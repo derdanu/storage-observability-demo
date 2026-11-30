@@ -1,6 +1,6 @@
 # Azure Storage Observability demo
 
-A fully scripted Bicep deployment of a dedicated `StorageV2` account, Azure Monitor and Log Analytics, workspace-based Application Insights, and a 24/7 traffic worker on Azure Container Apps (default) or Azure Container Instances. This repository does not provision or modify Grafana or its dashboards.
+A fully scripted Bicep deployment of a dedicated `StorageV2` account, Azure Monitor and Log Analytics, workspace-based Application Insights, and a 24/7 traffic worker on Azure Container Apps (default) or Azure Container Instances. .
 
 ## Deploy
 
