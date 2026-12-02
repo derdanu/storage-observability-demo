@@ -17,10 +17,11 @@ SEEDS = ((INGEST, 32, 16 * 1024), (DOWNLOADS, 12, 256 * 1024), (ARCHIVE, 4, 2 * 
 
 # Three-hour UTC phases are long enough to show on hourly platform metrics.
 # Each profile is (phase offset in hours, ((blob count, KiB per blob), ...)).
+WAVE_OPS_PER_CONTAINER_PER_TICK = 40
 CAPACITY_WAVES = {
-    INGEST: (0, ((4, 128), (12, 256), (24, 512), (8, 256))),
-    DOWNLOADS: (1, ((3, 256), (8, 512), (16, 768), (5, 512))),
-    ARCHIVE: (2, ((2, 1024), (6, 2048), (12, 3072), (4, 2048))),
+    INGEST: (0, ((40, 128), (120, 256), (240, 512), (80, 256))),
+    DOWNLOADS: (1, ((30, 256), (80, 512), (160, 768), (50, 512))),
+    ARCHIVE: (2, ((20, 1024), (60, 2048), (120, 3072), (40, 2048))),
 }
 
 
@@ -83,6 +84,7 @@ class Simulator:
         offset, phases = CAPACITY_WAVES[container]
         phase = ((tick * self.interval // 3600 + offset) // 3) % len(phases)
         count, kib = phases[phase]
+        remaining = WAVE_OPS_PER_CONTAINER_PER_TICK
         for slot in range(max(n for n, _ in phases)):
             name = f'capacity-wave/{slot:03}.bin'
             key = (container, name)
@@ -96,6 +98,9 @@ class Simulator:
             else:
                 self.storage.blob_delete(container, name)
             self.wave_state[key] = desired
+            remaining -= 1
+            if not remaining:
+                break
 
     def enqueue(self, tick, burst, depth):
         for i in range(min(2 if burst else 1, max(0, self.queue_cap - depth))):

@@ -60,11 +60,11 @@ Each persistent container also has its own set of demo-only `capacity-wave/` blo
 
 | Container | Extra blobs | Extra live capacity |
 | --- | ---: | ---: |
-| `demo-ingest` | 4–24 | 0.5–12 MiB |
-| `demo-downloads` | 3–16 | 0.75–12 MiB |
-| `demo-archive` | 2–12 | 2–36 MiB |
+| `demo-ingest` | 40–240 | 5–120 MiB |
+| `demo-downloads` | 30–160 | 7.5–120 MiB |
+| `demo-archive` | 20–120 | 20–360 MiB |
 
-These are additions to the original workload, bounded to 52 live blobs and 60 MiB across all three containers. The `capacity-wave/` prefix is reserved for the worker. Soft delete or versioning, if enabled separately, can delay the fall in reported count and capacity because the platform metrics include retained objects and versions.
+These are additions to the original workload, bounded to 520 live blobs and 600 MiB across all three containers. Phase changes are spread across ticks, with at most 40 wave uploads or deletes per container per tick. The larger waves increase Blob transactions and log volume. The `capacity-wave/` prefix is reserved for the worker. Soft delete or versioning, if enabled separately, can delay the fall in reported count and capacity because the platform metrics include retained objects and versions.
 
 ## Observe and verify
 
