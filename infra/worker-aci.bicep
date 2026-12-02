@@ -34,6 +34,9 @@ param queueCap int = 32
 
 param burstsEnabled bool = true
 
+@allowed(['fixed', 'shuffled'])
+param waveSchedule string = 'fixed'
+
 resource appInsights 'Microsoft.Insights/components@2020-02-02' existing = {
   name: applicationInsightsName
 }
@@ -47,6 +50,7 @@ var workerSettings = {
   DEMO_INTERVAL_SECONDS: string(intervalSeconds)
   DEMO_QUEUE_CAP: string(queueCap)
   DEMO_BURSTS: string(burstsEnabled)
+  DEMO_WAVE_SCHEDULE: waveSchedule
 }
 
 var plainEnvironment = [for setting in items(workerSettings): {

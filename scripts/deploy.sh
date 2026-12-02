@@ -7,6 +7,11 @@ if (( $# < 3 || $# > 4 )); then
 fi
 subscription=$1 rg=$2 region=$3 viewer=${4:-}
 compute=${DEMO_COMPUTE:-aca}
+wave_schedule=${DEMO_WAVE_SCHEDULE:-fixed}
+case "$wave_schedule" in
+  fixed|shuffled) ;;
+  *) printf 'Invalid DEMO_WAVE_SCHEDULE: %s (expected fixed or shuffled)\n' "$wave_schedule" >&2; exit 2 ;;
+esac
 worker_name=storage-observability-worker
 case "$compute" in
   aca) worker_template=infra/worker.bicep; deploy_aca=true; other_type=Microsoft.ContainerInstance/containerGroups ;;
@@ -49,7 +54,7 @@ worker_args=(--resource-group "$rg" --name "$worker_name" --template-file "$work
   "applicationInsightsName=$(output applicationInsightsName)" "blobEndpoint=$(output blobEndpoint)"
   "fileEndpoint=$(output fileEndpoint)" "queueEndpoint=$(output queueEndpoint)" "tableEndpoint=$(output tableEndpoint)"
   "intervalSeconds=${DEMO_INTERVAL_SECONDS:-60}" "queueCap=${DEMO_QUEUE_CAP:-32}"
-  "burstsEnabled=${DEMO_BURSTS:-true}")
+  "burstsEnabled=${DEMO_BURSTS:-true}" "waveSchedule=$wave_schedule")
 if [[ $compute == aca ]]; then
   worker_args+=("appName=$worker_name" "environmentId=$(output environmentId)")
 else
