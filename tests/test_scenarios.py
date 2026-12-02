@@ -138,10 +138,39 @@ class WorkloadTest(unittest.TestCase):
                 sim.seed()
                 for tick in range(restart * 425, (restart + 1) * 425):
                     sim.run_tick(tick, run)
-        for name, maximum in ((INGEST, 32 + 96 * 4), (DOWNLOADS, 12 + 8), (ARCHIVE, 4 + 48 * 2)):
+        for name, maximum in ((INGEST, 32 + 96 * 4 + 24), (DOWNLOADS, 12 + 8 + 16), (ARCHIVE, 4 + 48 * 2 + 12)):
             self.assertLessEqual(len(self.storage.blobs[name]), maximum)
         self.assertLessEqual(len(self.storage.rows), 256 * 2)
         self.assertLessEqual(len(self.storage.files), 256 * 2)
+
+    def test_hourly_wave_has_rises_and_falls_in_both_count_and_bytes(self):
+        series = {name: [] for name in (INGEST, DOWNLOADS, ARCHIVE)}
+        for hour in range(13):
+            for name in series:
+                self.sim.capacity_wave(name, hour * 60)
+                data = [blob for path, blob in self.storage.blobs[name].items() if path.startswith('capacity-wave/')]
+                series[name].append((len(data), sum(map(len, data))))
+        for name, limit in ((INGEST, 24), (DOWNLOADS, 16), (ARCHIVE, 12)):
+            with self.subTest(container=name):
+                values = series[name]
+                self.assertEqual(values[0], values[-1])
+                self.assertEqual(max(n for n, _ in values), limit)
+                for index in (0, 1):
+                    changes = [b[index] - a[index] for a, b in zip(values, values[1:])]
+                    self.assertTrue(any(change > 0 for change in changes))
+                    self.assertTrue(any(change < 0 for change in changes))
+        peaks = {name: max(range(12), key=lambda hour: values[hour][0]) for name, values in series.items()}
+        self.assertEqual(len(set(peaks.values())), 3)
+        self.assertLessEqual(max(sum(values[h][1] for values in series.values()) for h in range(13)), 60 * 1024**2)
+
+    def test_wave_reconciles_after_restart_and_leaves_existing_blobs_alone(self):
+        self.sim.capacity_wave(INGEST, 6 * 60)
+        restarted = Simulator(self.storage)
+        restarted.capacity_wave(INGEST, 12 * 60)
+        self.assertEqual(len(self.storage.blobs[INGEST]), 32 + 4)
+        counts = self.storage.calls.copy()
+        restarted.capacity_wave(INGEST, 12 * 60 + 1)
+        self.assertEqual(self.storage.calls, counts)
 
     def test_bad_checksum_and_invalid_bounds(self):
         self.assertEqual(len(payload(64, 'demo')), 64)

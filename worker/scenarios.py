@@ -15,6 +15,15 @@ PARTITION = 'demo'
 SEEDS = ((INGEST, 32, 16 * 1024), (DOWNLOADS, 12, 256 * 1024), (ARCHIVE, 4, 2 * 1024 * 1024))
 
 
+# Three-hour UTC phases are long enough to show on hourly platform metrics.
+# Each profile is (phase offset in hours, ((blob count, KiB per blob), ...)).
+CAPACITY_WAVES = {
+    INGEST: (0, ((4, 128), (12, 256), (24, 512), (8, 256))),
+    DOWNLOADS: (1, ((3, 256), (8, 512), (16, 768), (5, 512))),
+    ARCHIVE: (2, ((2, 1024), (6, 2048), (12, 3072), (4, 2048))),
+}
+
+
 def payload(size, label):
     return sha256(label.encode()).digest() * (size // 32)
 
@@ -32,6 +41,7 @@ class Simulator:
         self.interval = interval
         self.queue_cap = queue_cap
         self.bursts = bursts
+        self.wave_state = {}
 
     def seed(self):
         for container, count, size in SEEDS:
@@ -68,6 +78,24 @@ class Simulator:
             self.storage.blob_delete(ARCHIVE, f'rolling/{(slot - 24) % 48:03}-0.bin')
         name = f'seed/{tick % 4:03}.bin'
         verify(self.storage.blob_get(ARCHIVE, name), sha256(payload(2 * 1024 * 1024, name)).hexdigest())
+
+    def capacity_wave(self, container, tick):
+        offset, phases = CAPACITY_WAVES[container]
+        phase = ((tick * self.interval // 3600 + offset) // 3) % len(phases)
+        count, kib = phases[phase]
+        for slot in range(max(n for n, _ in phases)):
+            name = f'capacity-wave/{slot:03}.bin'
+            key = (container, name)
+            desired = kib * 1024 if slot < count else 0
+            if self.wave_state.get(key) == desired:
+                continue
+            # After a failed or uncertain write/delete, retry the slot next tick.
+            self.wave_state.pop(key, None)
+            if desired:
+                self.storage.blob_put(container, name, payload(desired, f'{container}/{name}'))
+            else:
+                self.storage.blob_delete(container, name)
+            self.wave_state[key] = desired
 
     def enqueue(self, tick, burst, depth):
         for i in range(min(2 if burst else 1, max(0, self.queue_cap - depth))):
@@ -121,6 +149,8 @@ class Simulator:
             run('enqueue', lambda: self.enqueue(tick, burst, self.storage.queue_depth()))
         for name in ('downloads', 'archive', 'process', 'maintenance', 'scratch'):
             run(name, getattr(self, name), tick, burst)
+        for container in CAPACITY_WAVES:
+            run(f'capacity-wave:{container}', self.capacity_wave, container, tick)
 
     def tick_now(self):
         return int(datetime.now(timezone.utc).timestamp()) // self.interval

@@ -54,6 +54,18 @@ For an existing demo, use a different resource group or explicitly remove **only
 
 Persistent blob seed counts differ (32, 12, 4), and file sizes differ, so count and capacity show distinct patterns. Blob, File, and Table rolling data use fixed slots and seeded names, so they cannot grow indefinitely even across restarts. A Blob lifecycle rule provides secondary cleanup on transient paths only. The worker runs a bounded burst during minutes 10–14 of every UTC hour. It uses no input data from outside the demo. Queue and Table status are illustrative, not a production-grade transaction protocol.
 
+### Blob capacity and count waves
+
+Each persistent container also has its own set of demo-only `capacity-wave/` blobs. The worker changes both their count and size in staggered three-hour phases on a repeating 12-hour UTC cycle. During a downswing it deletes slots instead of only overwriting objects. This makes both hourly **Container Blob Capacity** and **Container Blob Count** move while normal four-service traffic continues. Use a 24-hour chart with hourly granularity to see the cycle.
+
+| Container | Extra blobs | Extra live capacity |
+| --- | ---: | ---: |
+| `demo-ingest` | 4–24 | 0.5–12 MiB |
+| `demo-downloads` | 3–16 | 0.75–12 MiB |
+| `demo-archive` | 2–12 | 2–36 MiB |
+
+These are additions to the original workload, bounded to 52 live blobs and 60 MiB across all three containers. The `capacity-wave/` prefix is reserved for the worker. Soft delete or versioning, if enabled separately, can delay the fall in reported count and capacity because the platform metrics include retained objects and versions.
+
 ## Observe and verify
 
 1. **Logs:** The four service-level diagnostic settings send `StorageRead`, `StorageWrite`, and `StorageDelete` into `StorageBlobLogs`, `StorageFileLogs`, `StorageQueueLogs`, and `StorageTableLogs`. These tables materialize on first ingestion in the dedicated workspace on the **Analytics** plan. Do not switch them to Basic or Auxiliary. Storage-only or Event Hubs-only diagnostics do not satisfy the log data-source requirement.
