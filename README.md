@@ -66,6 +66,15 @@ Each persistent container also has its own set of demo-only `capacity-wave/` blo
 
 These are additions to the original workload, bounded to 520 live blobs and 600 MiB across all three containers. Phase changes are spread across ticks, with at most 40 wave uploads or deletes per container per tick. The larger waves increase Blob transactions and log volume. The `capacity-wave/` prefix is reserved for the worker. Soft delete or versioning, if enabled separately, can delay the fall in reported count and capacity because the platform metrics include retained objects and versions.
 
+The default schedule is fixed. To vary the timing, set `DEMO_WAVE_SCHEDULE=shuffled` when deploying (works with either compute backend):
+
+```bash
+DEMO_COMPUTE=aci DEMO_WAVE_SCHEDULE=shuffled bash scripts/deploy.sh \
+  "$SUBSCRIPTION_ID" "$DEMO_RESOURCE_GROUP" "$AZURE_REGION"
+```
+
+In shuffled mode, each container progresses through the same four size/count targets, but each phase lasts **2–4 hours**. The timings are derived independently for each container and 12-hour UTC cycle from a stable seed, so restarting the worker does not reset them. The 520-blob / 600 MiB limits and normal storage traffic stay unchanged. Set `DEMO_WAVE_SCHEDULE=fixed` or omit it on redeploy to restore the three-hour phases.
+
 ## Observe and verify
 
 1. **Logs:** The four service-level diagnostic settings send `StorageRead`, `StorageWrite`, and `StorageDelete` into `StorageBlobLogs`, `StorageFileLogs`, `StorageQueueLogs`, and `StorageTableLogs`. These tables materialize on first ingestion in the dedicated workspace on the **Analytics** plan. Do not switch them to Basic or Auxiliary. Storage-only or Event Hubs-only diagnostics do not satisfy the log data-source requirement.

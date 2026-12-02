@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from scenarios import ARCHIVE, DOWNLOADS, INGEST, SCRATCH, Simulator, payload, verify
+from scenarios import ARCHIVE, CAPACITY_WAVES, DOWNLOADS, INGEST, SCRATCH, Simulator, payload, verify, wave_phase
 
 
 class Storage:
@@ -186,6 +186,35 @@ class WorkloadTest(unittest.TestCase):
             self.sim.capacity_wave(INGEST, tick)
             self.assertEqual(self.storage.calls['blob_put'] - before, 40 if tick < 366 else 0)
         self.assertEqual(len(self.storage.blobs[INGEST]), 32 + 240)
+
+    def test_wave_phase_schedule_is_bounded_and_varied(self):
+        patterns = {}
+        for container, (offset, _) in CAPACITY_WAVES.items():
+            patterns[container] = set()
+            for cycle in range(41000, 41012):
+                hours = range(cycle * 12 - offset, (cycle + 1) * 12 - offset)
+                self.assertEqual([wave_phase(container, h, 'fixed') for h in hours],
+                                 [phase for phase in range(4) for _ in range(3)])
+                shuffled = [wave_phase(container, h, 'shuffled') for h in hours]
+                self.assertEqual(shuffled, sorted(shuffled))
+                lengths = tuple(shuffled.count(phase) for phase in range(4))
+                self.assertTrue(all(2 <= length <= 4 for length in lengths))
+                patterns[container].add(lengths)
+            self.assertGreater(len(patterns[container]), 1)
+        self.assertNotEqual(patterns[INGEST], patterns[ARCHIVE])
+
+    @patch('scenarios.payload', side_effect=lambda size, _: range(size))
+    def test_shuffled_schedule_reconciles_same_target_after_restart(self, _payload):
+        hour = next(h for h in range(41000 * 12, 41000 * 12 + 48)
+                    if wave_phase(INGEST, h, 'fixed') != wave_phase(INGEST, h, 'shuffled'))
+        simulator = Simulator(self.storage, wave_schedule='shuffled')
+        target, kib = CAPACITY_WAVES[INGEST][1][wave_phase(INGEST, hour, 'shuffled')]
+        for worker in (simulator, Simulator(self.storage, wave_schedule='shuffled')):
+            self.settle_wave(worker, INGEST, hour * 60)
+            blobs = [data for path, data in self.storage.blobs[INGEST].items() if path.startswith('capacity-wave/')]
+            self.assertEqual((len(blobs), sum(map(len, blobs))), (target, target * kib * 1024))
+        with self.assertRaisesRegex(ValueError, 'wave_schedule'):
+            Simulator(self.storage, wave_schedule='invalid')
 
     def test_bad_checksum_and_invalid_bounds(self):
         self.assertEqual(len(payload(64, 'demo')), 64)

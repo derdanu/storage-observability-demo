@@ -160,7 +160,8 @@ def main():
     sim = Simulator(AzureStorage(credential, meter, tracer),
                     interval=int(os.getenv('DEMO_INTERVAL_SECONDS', '60')),
                     queue_cap=int(os.getenv('DEMO_QUEUE_CAP', '32')),
-                    bursts=os.getenv('DEMO_BURSTS', 'true').lower() == 'true')
+                    bursts=os.getenv('DEMO_BURSTS', 'true').lower() == 'true',
+                    wave_schedule=os.getenv('DEMO_WAVE_SCHEDULE', 'fixed'))
 
     def run(name, action, *args):
         if stop.is_set():

@@ -25,6 +25,29 @@ CAPACITY_WAVES = {
 }
 
 
+# Four phases per cycle, each 2–4 hours, totaling exactly 12 hours.
+SHUFFLED_PHASE_HOURS = tuple(
+    (a, b, c, 12 - a - b - c)
+    for a in range(2, 5) for b in range(2, 5) for c in range(2, 5)
+    if 2 <= 12 - a - b - c <= 4 and (a, b, c) != (3, 3, 3)
+)
+
+
+def wave_phase(container, utc_hour, schedule):
+    offset, _ = CAPACITY_WAVES[container]
+    cycle, hour = divmod(utc_hour + offset, 12)
+    if schedule == 'fixed':
+        return hour // 3
+    # Derive timings from UTC and a stable seed, not process-local RNG state.
+    digest = sha256(f'blob-wave-v1:{container}:{cycle}'.encode()).digest()
+    lengths = SHUFFLED_PHASE_HOURS[int.from_bytes(digest[:8], 'big') % len(SHUFFLED_PHASE_HOURS)]
+    for phase, duration in enumerate(lengths):
+        if hour < duration:
+            return phase
+        hour -= duration
+    raise AssertionError('wave durations must cover the entire cycle')
+
+
 def payload(size, label):
     return sha256(label.encode()).digest() * (size // 32)
 
@@ -35,9 +58,12 @@ def verify(data, expected):
 
 
 class Simulator:
-    def __init__(self, storage, interval=60, queue_cap=32, bursts=True):
+    def __init__(self, storage, interval=60, queue_cap=32, bursts=True, wave_schedule='fixed'):
         if not 15 <= interval <= 300 or not 1 <= queue_cap <= 64:
             raise ValueError('interval must be 15–300 seconds and queue cap 1–64')
+        if wave_schedule not in ('fixed', 'shuffled'):
+            raise ValueError('wave_schedule must be fixed or shuffled')
+        self.wave_schedule = wave_schedule
         self.storage = storage
         self.interval = interval
         self.queue_cap = queue_cap
@@ -81,8 +107,8 @@ class Simulator:
         verify(self.storage.blob_get(ARCHIVE, name), sha256(payload(2 * 1024 * 1024, name)).hexdigest())
 
     def capacity_wave(self, container, tick):
-        offset, phases = CAPACITY_WAVES[container]
-        phase = ((tick * self.interval // 3600 + offset) // 3) % len(phases)
+        _, phases = CAPACITY_WAVES[container]
+        phase = wave_phase(container, tick * self.interval // 3600, self.wave_schedule)
         count, kib = phases[phase]
         remaining = WAVE_OPS_PER_CONTAINER_PER_TICK
         for slot in range(max(n for n, _ in phases)):

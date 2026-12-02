@@ -31,7 +31,7 @@ else:
 
 
 class DeployTest(unittest.TestCase):
-    def deploy(self, digest, compute='', other_worker='', group_exists='false'):
+    def deploy(self, digest, compute='', other_worker='', group_exists='false', wave_schedule=''):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             az = work / 'az'
@@ -40,7 +40,7 @@ class DeployTest(unittest.TestCase):
             calls = work / 'calls.jsonl'
             env = dict(os.environ, PATH=f'{work}:{os.environ["PATH"]}', MOCK_CALLS=str(calls), MOCK_DIGEST=digest,
                        DEMO_INTERVAL_SECONDS='90', DEMO_COMPUTE=compute, MOCK_OTHER_WORKER=other_worker,
-                       MOCK_GROUP_EXISTS=group_exists)
+                       MOCK_GROUP_EXISTS=group_exists, DEMO_WAVE_SCHEDULE=wave_schedule)
             result = subprocess.run(['bash', 'scripts/deploy.sh', 'sub', 'demo', 'eastus', 'viewer'],
                                     cwd=ROOT, env=env, text=True, capture_output=True, check=False)
             return result, [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
@@ -55,6 +55,7 @@ class DeployTest(unittest.TestCase):
         self.assertIn('deployContainerApps=true', foundation)
         self.assertIn('infra/worker.bicep', worker)
         self.assertIn('environmentId=env-id', worker)
+        self.assertIn('waveSchedule=fixed', worker)
         for parameter in ('imageRepository=storage-simulator', f'imageDigest={DIGEST}', 'queueEndpoint=https://queue',
                           'tableEndpoint=https://table', 'fileEndpoint=https://file', 'blobEndpoint=https://blob',
                           'intervalSeconds=90'):
@@ -72,6 +73,20 @@ class DeployTest(unittest.TestCase):
         self.assertIn('blobEndpoint=https://blob', worker)
         self.assertFalse(any(arg.startswith('environmentId=') for arg in worker))
         self.assertTrue(any('Microsoft.App/containerApps' in call for call in calls))
+
+    def test_shuffled_schedule_is_passed_to_both_worker_templates(self):
+        for compute in ('aca', 'aci'):
+            with self.subTest(compute=compute):
+                result, calls = self.deploy(DIGEST, compute=compute, wave_schedule='shuffled')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                _, worker = [call for call in calls if call[:3] == ['deployment', 'group', 'create']]
+                self.assertIn('waveSchedule=shuffled', worker)
+
+    def test_invalid_wave_schedule_does_not_call_azure(self):
+        result, calls = self.deploy(DIGEST, wave_schedule='invalid')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Invalid DEMO_WAVE_SCHEDULE', result.stderr)
+        self.assertEqual(calls, [])
 
     def test_printed_verification_block_is_copy_pasteable(self):
         for compute in ('aca', 'aci'):
